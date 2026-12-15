@@ -1,15 +1,31 @@
+import { setTimeout } from "node:timers/promises";
+import type { AxiosError } from "axios";
 import { HTMLClient } from "../../utils/fetch/client";
 import parse, { HTMLElement } from "node-html-parser";
 import { Failure, Success } from "~/src/@types/utils";
 import { logger } from "../../logger/logger";
 
+const MAX_ATTEMPTS = 3;
+
+async function fetchHTML(url: string) {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await HTMLClient.get(url, { timeout: 30_000 });
+		} catch (error) {
+			if (attempt >= MAX_ATTEMPTS) throw error;
+			await setTimeout(attempt * 1000);
+		}
+	}
+}
+
 export async function getHTML(url: string): Promise<Success<HTMLElement> | Failure> {
 	let html;
 	try {
-		html = await HTMLClient.get(url);
+		html = await fetchHTML(url);
 	} catch (error) {
-		const status = (error as { response?: { status?: number } }).response?.status;
-		logger.error(`Failed to fetch ${url}${status ? ` (HTTP ${status})` : ""}`);
+		const { response, code, message } = error as AxiosError;
+		const status = response?.status;
+		logger.error({ code, message }, `Failed to fetch ${url}${status ? ` (HTTP ${status})` : ""}`);
 		return {
 			data: null,
 			success: false,
